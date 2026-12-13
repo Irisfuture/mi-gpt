@@ -1,0 +1,67 @@
+本地 Docker 部署要占用多少内存？
+一、内存占用
+常驻内存约 100–150 MB（Node 20 + Prisma/SQLite），CPU 基本空闲，磁盘镜像约 250 MB
+建议 --memory 512m，最低 256m 也够跑
+对服务器配置要求极低，1 核 512 MB 的小机器就能带
+
+二、常见坑
+登录报错多为密码错或账号风控，尽量在家宽 IP 下跑，别频繁重建容器
+did 写错则找不到设备；打开 enableTrace: true 可在日志里看到设备 DID
+一定要用官方镜像 idootop/mi-gpt:latest，你发的那个 fork 没有额外改动
+
+三、必须凑齐 4 样：
+
+小米 ID（account.xiaomi.com → 个人信息 → 小米 ID，纯数字，不是手机号/邮箱）
+小米账号密码
+音箱 DID 或米家里设置的名字（注意空格/大小写，如 小爱音箱Pro）
+大模型 API Key + BaseURL（OpenAI 格式的任意服务：OpenAI / DeepSeek / 豆包 / Kimi 等）
+另外部分机型还要配 ttsCommand / wakeUpCommand（在 https://home.miot-spec.com 查询）。
+
+四、本地 Docker 部署步骤
+依赖1：Docker Desktop（Windows 需开启 WSL2）——不需要装 Node、pnpm
+依赖2：两个配置文件，不需要克隆源码
+Docker Desktop 本身的内存占用（Windows + WSL2 后端）：
+空转：约 0.8–1.5 GB（主要是 WSL2 的 vmmem 虚拟机）
+加上 mi-gpt 容器：合计约 1.2–1.8 GB
+
+
+1. 安装并验证 Docker
+docker version
+2. 建目录和配置文件
+在 E:\mi-gpt\ 下创建：
+
+E:\mi-gpt\.env
+
+OPENAI_API_KEY=sk-你的key
+OPENAI_MODEL=deepseek-chat
+OPENAI_BASE_URL=https://api.deepseek.com/v1
+（用 OpenAI 官方就填 gpt-4o-mini + https://api.openai.com/v1）
+
+E:\mi-gpt\.migpt.js
+
+export default {
+  bot: { name: "傻妞", profile: "性别女，性格乖巧可爱" },
+  master: { name: "我", profile: "男，主人" },
+  speaker: {
+    userId: "123456789",       // 小米 ID
+    password: "你的密码",
+    did: "小爱音箱Pro",        // DID 或米家里的名字
+    ttsCommand: [5, 1],
+    wakeUpCommand: [5, 3],
+  },
+};
+3. 启动容器
+docker run -d --name mi-gpt --restart unless-stopped --memory 512m `
+  --env-file "E:/mi-gpt/.env" `
+  -v "E:/mi-gpt/.migpt.js:/app/.migpt.js" `
+  idootop/mi-gpt:latest
+路径用 / 正斜杠，别用 $(pwd)；容器内路径必须是 /app/.migpt.js。
+
+4. 看日志确认登录成功
+docker logs -f mi-gpt
+5. 测试
+对小爱说：“小爱同学，请给我讲个笑话” 或 “小爱同学，召唤傻妞”
+
+改配置后
+只改 .migpt.js → docker restart mi-gpt
+改 .env → 需重建容器：docker rm -f mi-gpt 再执行第 3 步
